@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Feathers for Lunch: Fixed Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Arial Rounded MT Bold', Arial, sans-serif; background-color: #2f3542; display: flex; justify-content: center; align-items: center; height: 100vh; color: #444; }
+        #game-container { 
+            position: relative; width: 100%; max-width: 800px; height: 90vh; 
+            border: 8px solid #2d3436; border-radius: 25px; overflow: hidden; touch-action: none; 
+            background: linear-gradient(to bottom, #74b9ff 0%, #a29bfe 100%); 
+            box-shadow: 0 20px 50px rgba(0,0,0,0.3); 
+        }
+        #grass-line { position: absolute; bottom: 0; width: 100%; height: 40px; background: linear-gradient(to top, #26de81, #2bcbba); z-index: 3; border-top: 4px solid #20bf6b; }
+        .cloud { position: absolute; background: white; border-radius: 100px; opacity: 0.8; z-index: 1; }
+        .cloud::after, .cloud::before { content: ''; position: absolute; background: white; border-radius: 100px; }
+        .c1 { width: 120px; height: 40px; top: 10%; left: 10%; }
+        .c1::after { width: 50px; height: 50px; top: -20px; left: 15%; }
+        .c2 { width: 150px; height: 50px; top: 20%; right: 10%; }
+        canvas { display: block; background: transparent; position: relative; z-index: 4; }
+        #ui { position: absolute; top: 20px; left: 20px; z-index: 10; background: rgba(45, 52, 54, 0.85); padding: 10px 25px; border-radius: 50px; color: #fff; display: flex; gap: 20px; pointer-events: none; }
+        .controls { position: absolute; top: 20px; right: 20px; z-index: 10; display: flex; gap: 10px; }
+        .control-btn { background: #eb4d4b; color: white; border: 2px solid white; padding: 10px 15px; border-radius: 15px; cursor: pointer; font-weight: bold; }
+        #overlay { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.85); display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 20px; z-index: 20; }
+        #trivia-box, #feedback-box { background: white; padding: 30px; border-radius: 20px; max-width: 85%; display: none; box-shadow: 0 0 30px #ffbe76; color: #333; }
+        #trivia-img { width: 150px; height: 150px; margin-bottom: 15px; border: 5px solid #ffbe76; border-radius: 20px; object-fit: contain; background: #f9f9f9; }
+        .option-btn, #continue-btn { display: block; width: 100%; margin: 10px 0; padding: 15px; border-radius: 12px; border: none; background: #74b9ff; color: white; font-weight: bold; cursor: pointer; font-size: 18px; transition: background 0.2s; }
+        .option-btn:hover, #continue-btn:hover { background: #0984e3; }
+        #continue-btn { background: #badc58; color: #2d3436; }
+        h1 { font-size: 42px; color: #ffbe76; text-shadow: 2px 2px 0px #000; margin-bottom: 10px; }
+        button#start-button { padding: 15px 40px; font-size: 24px; background: #badc58; border-radius: 50px; border: none; font-weight: bold; cursor: pointer; box-shadow: 0 5px #6ab04c; }
+        button#start-button:disabled { background: #95afc0; cursor: not-allowed; box-shadow: none; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="cloud c1"></div><div class="cloud c2"></div>
+    <div id="grass-line"></div>
+    <canvas id="gameCanvas"></canvas>
+    <div id="ui">
+        <div id="level-ui">Level: 1</div>
+        <div id="score-ui">Feathers: 0/10</div>
+        <div id="lives-ui">Lives: ❤️❤️❤️</div>
+    </div>
+    <div class="controls">
+        <button class="control-btn" id="mute-btn">Mute</button>
+        <button class="control-btn" id="restart-btn">Restart</button>
+    </div>
+    <div id="overlay">
+        <div id="main-menu">
+            <h1>Feathers for Lunch</h1>
+            <p style="color:white; font-size: 18px; margin-bottom: 20px;">Catch 10 feathers. If you hit a bird, answer the trivia to stay in the game!</p>
+            <button id="start-button" disabled>Loading...</button>
+        </div>
+        <div id="trivia-box">
+            <h2 style="color: #ff7675; margin: 0 0 10px 0;">Rescue Trivia!</h2>
+            <img id="trivia-img" src="" alt="bird">
+            <p id="question-text" style="font-size: 20px; font-weight: bold;"></p>
+            <div id="options-container"></div>
+        </div>
+        <div id="feedback-box">
+            <h2 id="feedback-title">Result</h2>
+            <p id="feedback-text" style="font-size: 18px; margin-bottom: 20px;"></p>
+            <button id="continue-btn">Continue</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('game-container');
+    const overlay = document.getElementById('overlay');
+    const triviaBox = document.getElementById('trivia-box');
+    const feedbackBox = document.getElementById('feedback-box');
+    const mainMenu = document.getElementById('main-menu');
+
+    const birdData = [
+        { name: "Northern Cardinal", q: "What color is the male Cardinal in the book?", a: ["Bright Red", "Blue", "Green"], correct: 0, imgIdx: 0 },
+        { name: "Blue Jay", q: "What does the Blue Jay shout to warn others?", a: ["Jay! Jay!", "Coo-coo", "Cheer-up!"], correct: 0, imgIdx: 1 },
+        { name: "American Robin", q: "Where does the Robin find its breakfast?", a: ["In the grass", "In the ocean", "In a cave"], correct: 0, imgIdx: 2 },
+        { name: "Goldfinch", q: "What color is the Goldfinch in summertime?", a: ["Yellow", "Purple", "Green"], correct: 0, imgIdx: 3 },
+        { name: "House Sparrow", q: "The Sparrow is a small bird. Is it bigger than a crow?", a: ["No, smaller", "Yes, much bigger", "Exactly the same"], correct: 0, imgIdx: 4 },
+        { name: "Baltimore Oriole", q: "What bright color is the Oriole's belly?", a: ["Orange", "Pink", "White"], correct: 0, imgIdx: 5 }
+    ];
+
+    const imgSources = { catOdd: 'https://i.postimg.cc/Zv51jNsB/1-1.png', catEven: 'https://i.postimg.cc/1f4kqpNd/2.png', feather: 'https://i.postimg.cc/XJgVfkzL/colorful-bird-feather-free-png.webp' };
+    const birdSources = ['https://i.postimg.cc/qzgP38C5/3.png', 'https://i.postimg.cc/xcqwzKbp/4.png', 'https://i.postimg.cc/7fbF2gTc/5.png', 'https://i.postimg.cc/bsd7tQ2W/6.png', 'https://i.postimg.cc/1f4kqpNb/7.png', 'https://i.postimg.cc/ppywFDng/8.png'];
+
+    const images = {};
+    const birdGallery = [];
+    let loadedCount = 0;
+    const totalImages = Object.keys(imgSources).length + birdSources.length;
+
+    function checkLoaded() {
+        loadedCount++;
+        if (loadedCount === totalImages) {
+            const startBtn = document.getElementById('start-button');
+            startBtn.disabled = false;
+            startBtn.innerText = "Play Now";
+        }
+    }
+    
+    Object.keys(imgSources).forEach(key => { images[key] = new Image(); images[key].src = imgSources[key]; images[key].onload = checkLoaded; });
+    birdSources.forEach(src => { const img = new Image(); img.src = src; img.onload = checkLoaded; birdGallery.push(img); });
+
+    const sfxFeather = new Audio('https://assets.mixkit.co/active_storage/sfx/2019/2019-preview.mp3');
+    const sfxBirdHit = new Audio('https://assets.mixkit.co/active_storage/sfx/1105/1105-preview.mp3');
+    const sfxFail = new Audio('https://assets.mixkit.co/active_storage/sfx/251/251-preview.mp3'); 
+    const sfxSuccess = new Audio('https://assets.mixkit.co/active_storage/sfx/1435/1435-preview.mp3'); 
+    const sfxMystery = new Audio('https://assets.mixkit.co/active_storage/sfx/1945/1945-preview.mp3'); 
+
+    function playSFX(audio) { if (!isMuted) { const cl = audio.cloneNode(); cl.volume = 0.4; cl.play().catch(()=>{}); } }
+
+    let score = 0, level = 1, lives = 3, isMuted = false, gameActive = false, fallingItems = [], spawnTimeout = null, animationId = null;
+    const player = { x: 0, y: 0, width: 140, height: 110, shake: 0 };
+
+    function resize() { canvas.width = container.clientWidth; canvas.height = container.clientHeight; player.y = canvas.height - player.height - 35; }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function spawnItem() {
+        if (!gameActive) return;
+        clearTimeout(spawnTimeout);
+        let isFeather = Math.random() > 0.45;
+        let bIdx = Math.floor(Math.random() * birdGallery.length);
+        fallingItems.push({ 
+            x: Math.random() * (canvas.width - 80), y: -80, 
+            type: isFeather ? 'feather' : 'bird',
+            img: isFeather ? images.feather : birdGallery[bIdx],
+            speed: 2 + (level * 0.5), isBouncing: false, vx: (Math.random() - 0.5) * 10 
+        });
+        spawnTimeout = setTimeout(spawnItem, Math.max(300, 1100 - (level * 90)));
+    }
+
+    function update() {
+        if (!gameActive) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const catImg = (level % 2 !== 0) ? images.catOdd : images.catEven;
+        ctx.drawImage(catImg, player.x + (Math.random() * player.shake - player.shake/2), player.y, player.width, player.height);
+        if (player.shake > 0) player.shake *= 0.8;
+        
+        for(let i = fallingItems.length-1; i>=0; i--) {
+            let it = fallingItems[i];
+            it.isBouncing ? (it.y -= 12, it.x += it.vx) : (it.y += it.speed);
+            ctx.drawImage(it.img, it.x, it.y, 70, 70);
+            
+            if (!it.isBouncing && it.y + 50 > player.y && it.x + 50 > player.x && it.x < player.x + player.width - 20) {
+                if (it.type === 'feather') { playSFX(sfxFeather); score++; fallingItems.splice(i, 1); } 
+                else { playSFX(sfxBirdHit); lives--; it.isBouncing = true; player.shake = 15; }
+                updateUI();
+            } else if (it.y > canvas.height || it.y < -200) fallingItems.splice(i, 1);
+        }
+        
+        if (score >= 10) levelWin();
+        if (lives <= 0) startTrivia();
+        
+        animationId = requestAnimationFrame(update);
+    }
+
+    function startTrivia() {
+        gameActive = false;
+        cancelAnimationFrame(animationId);
+        clearTimeout(spawnTimeout);
+        playSFX(sfxMystery);
+        
+        mainMenu.classList.add('hidden');
+        triviaBox.style.display = 'block';
+        feedbackBox.style.display = 'none';
+        overlay.classList.remove('hidden');
+        
+        const bird = birdData[Math.floor(Math.random() * birdData.length)];
+        document.getElementById('trivia-img').src = birdGallery[bird.imgIdx].src;
+        document.getElementById('question-text').innerText = bird.q;
+        const optContainer = document.getElementById('options-container');
+        optContainer.innerHTML = '';
+        bird.a.forEach((choice, idx) => {
+            const btn = document.createElement('button');
+            btn.className = 'option-btn';
+            btn.innerText = choice;
+            btn.onclick = () => showFeedback(idx === bird.correct, bird);
+            optContainer.appendChild(btn);
+        });
+    }
+
+    function showFeedback(isCorrect, bird) {
+        triviaBox.style.display = 'none';
+        feedbackBox.style.display = 'block';
+        const title = document.getElementById('feedback-title');
+        const text = document.getElementById('feedback-text');
+        const contBtn = document.getElementById('continue-btn');
+
+        if (isCorrect) {
+            playSFX(sfxSuccess);
+            title.innerText = "You did it!";
+            title.style.color = "#2bcbba";
+            text.innerText = "Great job! Now you can try again.";
+            contBtn.innerText = "Back to Game";
+            contBtn.onclick = () => {
+                feedbackBox.style.display = 'none';
+                overlay.classList.add('hidden');
+                lives = 3; fallingItems = []; updateUI();
+                gameActive = true; 
+                spawnItem(); 
+                update();
+            };
+        } else {
+            playSFX(sfxFail);
+            title.innerText = "Wrong!";
+            title.style.color = "#eb4d4b";
+            text.innerText = `The correct answer was: ${bird.a[bird.correct]}. The cat only gets a flower for lunch!`;
+            contBtn.innerText = "Restart Game";
+            contBtn.onclick = () => location.reload();
+        }
+    }
+
+    function levelWin() {
+        gameActive = false;
+        cancelAnimationFrame(animationId);
+        clearTimeout(spawnTimeout);
+        level++; score = 0; lives = 3; updateUI();
+        playSFX(sfxSuccess);
+        
+        triviaBox.style.display = 'none';
+        feedbackBox.style.display = 'none';
+        mainMenu.classList.remove('hidden');
+        overlay.classList.remove('hidden');
+        document.getElementById('start-button').innerText = "Start Level " + level;
+    }
+
+    function updateUI() {
+        document.getElementById('score-ui').innerText = `Feathers: ${score}/10`;
+        document.getElementById('level-ui').innerText = `Level: ${level}`;
+        document.getElementById('lives-ui').innerText = `Lives: ${'❤️'.repeat(lives)}`;
+    }
+
+    function handleMove(e) {
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        player.x = Math.max(0, Math.min(canvas.width - player.width, clientX - container.offsetLeft - player.width/2));
+    }
+
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('touchmove', handleMove);
+
+    document.getElementById('start-button').onclick = () => {
+        mainMenu.classList.add('hidden');
+        overlay.classList.add('hidden');
+        gameActive = true;
+        fallingItems = [];
+        spawnItem();
+        update();
+    };
+
+    document.getElementById('mute-btn').onclick = () => { isMuted = !isMuted; document.getElementById('mute-btn').innerText = isMuted ? "Unmute" : "Mute"; };
+    document.getElementById('restart-btn').onclick = () => location.reload();
+</script>
+</body>
+</html>
